@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { piecesFromFen } from '../review.jsx'
 import {
-  checkState, fenFromPieces, lastSan, materialBalance, moveSlides, premoveTargets, replayUci, samePremoves,
+  checkState, fenFromPieces, lastSan, materialBalance, moveSlides, premoveTargets, legalTargets, replayUci, samePremoves,
   squareMap, squareName, withMoveApplied
 } from './logic.js'
 
@@ -125,5 +125,18 @@ describe('small helpers', () => {
     expect(checkState(fenFromPieces(mated, 'white'))).toEqual({ checked: 'white', mated: true })
     expect(checkState(fenFromPieces(piecesFromFen(START), 'white'))).toEqual({ checked: null, mated: false })
     expect(checkState('not a fen')).toEqual({ checked: null, mated: false })
+  })
+})
+
+describe('legalTargets', () => {
+  it('lists the legal targets of a piece, flagging captures', () => {
+    // 1. e4 d5: the e4 pawn can push or take on d5 (e4 is col 4, row 4).
+    const fen = 'rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 2'
+    expect(legalTargets(fen, 4, 4)).toEqual([{ col: 4, row: 3, capture: false }, { col: 3, row: 3, capture: true }])
+  })
+
+  it('returns nothing for the side not to move or a bad FEN', () => {
+    expect(legalTargets('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 4, 1)).toEqual([])
+    expect(legalTargets('nonsense', 4, 6)).toEqual([])
   })
 })

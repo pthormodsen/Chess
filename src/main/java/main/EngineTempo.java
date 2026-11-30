@@ -4,6 +4,8 @@ import com.github.bhlangonijr.chesslib.Piece;
 import com.github.bhlangonijr.chesslib.Square;
 import com.github.bhlangonijr.chesslib.move.Move;
 
+import uci.StockfishClient;
+
 import java.time.Duration;
 import java.util.List;
 import java.util.Random;
@@ -132,5 +134,60 @@ public final class EngineTempo {
     /** Log-normal spread around 1: most moves near the typical time, a few clearly faster or slower. */
     private static double jitter(Random random) {
         return Math.exp(random.nextGaussian() * 0.35);
+    }
+
+    /**
+     * Stockfish's lowest UCI_Elo (it ignores lower values and keeps playing at about this level). Weaker
+     * settings are played by {@link #pickWeakMove} instead.
+     */
+    public static final int STOCKFISH_MIN_ELO = 1320;
+    /** How many candidate moves, and how deep, Stockfish searches when it is weakened by {@link #pickWeakMove}. */
+    public static final int WEAK_CANDIDATES = 8;
+    public static final int WEAK_DEPTH = 8;
+
+    public static boolean needsWeakening(int elo) {
+        return elo < STOCKFISH_MIN_ELO;
+    }
+
+    /**
+     * A move for an Elo below Stockfish's own floor: one of the candidate lines (best first), chosen at random
+     * with weight {@code exp(-loss / temperature)}, where loss is how many centipawns worse than the best it is.
+     * The temperature grows as the Elo drops (≈80 cp at 1200, ≈180 cp at 800), so weaker settings settle for
+     * worse moves and now and then drop material, while clearly losing moves stay rare.
+     */
+    public static String pickWeakMove(List<StockfishClient.Line> lines, int elo, Random random) {
+        if (lines == null || lines.isEmpty()) {
+            return null;
+        }
+        double temperature = weakTemperature(elo);
+        int best = lines.stream().mapToInt(EngineTempo::comparableScore).max().orElse(0);
+        double[] weights = new double[lines.size()];
+        double total = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            int loss = Math.min(2000, best - comparableScore(lines.get(i)));
+            weights[i] = lines.get(i).firstMove() == null ? 0 : Math.exp(-loss / temperature);
+            total += weights[i];
+        }
+        double roll = random.nextDouble() * total;
+        for (int i = 0; i < lines.size(); i++) {
+            roll -= weights[i];
+            if (roll < 0 && weights[i] > 0) {
+                return lines.get(i).firstMove();
+            }
+        }
+        return lines.get(0).firstMove();
+    }
+
+    static double weakTemperature(int elo) {
+        int clamped = Math.max(800, Math.min(STOCKFISH_MIN_ELO, elo));
+        return 50 + (STOCKFISH_MIN_ELO - clamped) * 0.25;
+    }
+
+    /** Centipawns from the side to move's view, with mates far beyond any material score (sooner = better). */
+    private static int comparableScore(StockfishClient.Line line) {
+        if (line.mate != null) {
+            return line.mate > 0 ? 100_000 - line.mate : -100_000 - line.mate;
+        }
+        return line.scoreCp;
     }
 }

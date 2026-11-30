@@ -6,7 +6,7 @@ import { playSound, setSoundEnabled, soundEnabled } from './sounds.js'
 import PuzzleTrainer from './puzzle.jsx'
 import {
   PROMOTION_NAMES, PROMOTION_PIECES, checkState, fenFromPieces, files, lastSan, materialBalance, moveSlides, premoveTargets,
-  replayUci, sameMove, samePremoves, sameSquare, splitCaptures, squareMap, squareName, withMoveApplied
+  legalTargets, replayUci, sameMove, samePremoves, sameSquare, splitCaptures, squareMap, squareName, withMoveApplied
 } from './game/logic.js'
 import { getSessionId, readFlipPrefs, writeFlipPrefs } from './game/storage.js'
 import { formatApiError } from './game/api.js'
@@ -69,7 +69,8 @@ export default function App() {
   // which plays them one per turn the moment Stockfish has moved. If one is illegal by then, all are dropped.
   const [premoves, setPremoves] = useState([])
   // dirty: the local queue has changes the server hasn't seen yet. start: the server's ply for the queue's head.
-  const premoveSyncRef = useRef({ dirty: false, start: null })
+  // sent: the queue the server holds as far as we know, to tell which of its moves it has played since.
+  const premoveSyncRef = useRef({ dirty: false, start: null, sent: [] })
   const [sound, setSound] = useState(soundEnabled)
   // Browsing the live game's earlier positions (← → Home End, or a click in the move list); null = the live position.
   const [historyPly, setHistoryPly] = useState(null)
@@ -237,6 +238,7 @@ export default function App() {
     const sync = premoveSyncRef.current
     if (!sync.dirty || pending || !game) return
     sync.dirty = false
+    sync.sent = premoves
     const startPly = premoves.length ? sync.start ?? plyCount + (engineTurn ? 1 : 0) : null
     mutate(() => axios.post('/api/game/premoves', { startPly, moves: premoves }))
       .then(({ response, current }) => { if (current) applyGameState(response.data) })
@@ -298,9 +300,13 @@ export default function App() {
     return () => window.removeEventListener('keydown', browseHistory)
   }, [game?.analysisMode, liveHistory, historyPly, confirmHome, promotion])
 
-  // Premove targets and real legal moves differ: a selection never carries over when Stockfish's turn starts or ends.
+  // Premove targets and real legal moves differ: when Stockfish's turn starts or ends, a selected piece stays
+  // picked up with the targets of the new mode (so a click or drop still lands), unless it is gone.
   useEffect(() => {
-    if (!game?.analysisMode) clearSelection()
+    if (game?.analysisMode || !selected) return
+    const piece = playBySquare.get(`${selected.col},${selected.row}`)
+    if (canMovePiece(piece)) selectPiece(piece)
+    else clearSelection()
   }, [premoveMode])
 
   useEffect(() => {
@@ -470,10 +476,19 @@ export default function App() {
     // The server's premove queue is the truth (it plays and drops them), unless local changes are still unsent.
     const sync = premoveSyncRef.current
     sync.start = nextGame.premoveStartPly ?? null
+    const serverQueue = nextGame.premoves ?? []
     if (!sync.dirty) {
-      const serverQueue = nextGame.premoves ?? []
       setPremoves(local => samePremoves(local, serverQueue) ? local : serverQueue)
+    } else {
+      // Local changes are unsent, but the server may have played (or dropped) the head of the queue it had:
+      // those moves must not be sent again, or the stale head makes the whole new queue illegal.
+      const done = sync.sent.length - serverQueue.length
+      if (done > 0 && samePremoves(sync.sent.slice(done), serverQueue)) {
+        const head = sync.sent.slice(0, done)
+        setPremoves(local => samePremoves(local.slice(0, done), head) ? local.slice(done) : local)
+      }
     }
+    sync.sent = serverQueue
     if (typeof nextGame.timeMinutes === 'number') setTimeControl(nextGame.timeMinutes)
     if (typeof nextGame.humanVsHuman === 'boolean') setHumanVsHuman(nextGame.humanVsHuman)
     if (typeof nextGame.engineElo === 'number') setEngineElo(nextGame.engineElo)
@@ -561,8 +576,16 @@ export default function App() {
     }
   }
 
+  // Legal targets in the live game, worked out locally from the replayed moves (no round trip); null if unknown.
+  function liveLegalTargets(origin) {
+    if (reviewInteractive || liveHistory.length !== plyCount + 1) return null
+    return legalTargets(liveHistory[plyCount].fen, origin.col, origin.row)
+  }
+
   async function fetchLegalMoves(origin) {
     if (reviewInteractive) return exploreLegalTargets(origin)
+    const local = liveLegalTargets(origin)
+    if (local) return local
     const response = await axios.get('/api/game/legal', { params: { col: origin.col, row: origin.row } })
     return response.data
   }
@@ -632,6 +655,12 @@ export default function App() {
     if (premoveMode) {
       setSelected(origin)
       setLegalFor({ origin, moves: premoveTargets(playPieces, piece) })
+      return
+    }
+    const local = liveLegalTargets(origin)
+    if (local) {
+      setSelected(origin)
+      setLegalFor({ origin, moves: local })
       return
     }
     setSelected(origin)
@@ -721,12 +750,13 @@ export default function App() {
         return
       }
       if (premoveMode && !promotion) {
-        // Premoving: a target queues the move, your own piece is picked up, anything else cancels every premove.
+        // Premoving: a target queues the move, your own piece is picked up, another square drops the selection;
+        // with nothing selected, a click elsewhere cancels every premove.
         const square = { col, row }
         const piece = playBySquare.get(`${col},${row}`)
         if (selected && legalMoves.some(move => sameSquare(move, square))) attemptMove(selected, square)
-        else if (sameSquare(selected, square)) clearSelection()
-        else if (piece?.color === myColor) selectPiece(piece)
+        else if (piece?.color === myColor && !sameSquare(selected, square)) selectPiece(piece)
+        else if (selected) clearSelection()
         else cancelPremoves()
         return
       }

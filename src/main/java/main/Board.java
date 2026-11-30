@@ -937,10 +937,26 @@ public class Board {
             ? EngineTempo.thinkTime(moveHistory, engineElo, ThreadLocalRandom.current())
             : EngineTempo.timedThinkTime(engineElo, timeControlMinutes, moveHistory.size(), pieceList.size(), ThreadLocalRandom.current());
         final StockfishClient client = stockfishClient;
+        final int elo = engineElo;
         engineExecutor.submit(() -> {
             String uciMove = null;
             try{
-                uciMove = client.requestBestMove(moves, thinkTime);
+                if(EngineTempo.needsWeakening(elo)){
+                    // Below Stockfish's own Elo floor: pick among its best few moves, then keep the human pace.
+                    long started = System.nanoTime();
+                    uciMove = EngineTempo.pickWeakMove(
+                        client.candidateMoves(moves, EngineTempo.WEAK_CANDIDATES, EngineTempo.WEAK_DEPTH),
+                        elo, ThreadLocalRandom.current());
+                    long remaining = thinkTime.toMillis() - (System.nanoTime() - started) / 1_000_000;
+                    if(remaining > 0){
+                        Thread.sleep(remaining);
+                    }
+                } else {
+                    uciMove = client.requestBestMove(moves, thinkTime);
+                }
+            } catch (InterruptedException e){
+                Thread.currentThread().interrupt();
+                return; // shutting down
             } catch (IOException | RuntimeException e){
                 System.err.println("Engine failure: " + e.getMessage());
             }
@@ -1722,9 +1738,14 @@ public class Board {
             return;
         }
         try{
-            stockfishClient.setSkillLevel(engineSkillLevel);
-            stockfishClient.setLimitStrength(true);
-            stockfishClient.setTargetElo(engineElo);
+            // Stockfish ignores UCI_Elo below its floor, so weaker settings search at full strength and
+            // EngineTempo.pickWeakMove does the weakening. With UCI_LimitStrength on, Skill Level is ignored.
+            boolean weakened = EngineTempo.needsWeakening(engineElo);
+            stockfishClient.setLimitStrength(!weakened);
+            stockfishClient.setSkillLevel(weakened ? 20 : engineSkillLevel);
+            if(!weakened){
+                stockfishClient.setTargetElo(engineElo);
+            }
         } catch (IOException e){
             System.err.println("Unable to configure engine: " + e.getMessage());
         }

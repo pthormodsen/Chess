@@ -169,6 +169,16 @@ public class StockfishClient implements Closeable {
         return search(sanitizedMoves.isEmpty() ? "position startpos" : "position startpos moves " + sanitizedMoves, depth);
     }
 
+    /** The {@code count} best moves after {@code moves} from a fixed-depth search, best first; MultiPV is reset to 1 afterwards. */
+    public synchronized List<Line> candidateMoves(String moves, int count, int depth) throws IOException {
+        sendCommand("setoption name MultiPV value " + Math.max(1, count));
+        try {
+            return analyzeLines(moves, depth);
+        } finally {
+            sendCommand("setoption name MultiPV value 1");
+        }
+    }
+
     /** Like {@link #analyzeLines} for an arbitrary position given as FEN (no move history, so no repetition draws). */
     public synchronized List<Line> analyzeFen(String fen, int depth) throws IOException {
         if (fen == null || fen.isBlank()) {

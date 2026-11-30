@@ -204,3 +204,18 @@ export function replayUci(uciMoves) {
   }
   return frames
 }
+
+/** Legal targets of the piece on (col, row) in a FEN, in the server's { col, row, capture } shape; [] if none. */
+export function legalTargets(fen, col, row) {
+  let chess
+  try {
+    chess = new Chess(fen)
+  } catch (ignored) {
+    return []
+  }
+  const seen = new Set()
+  return chess.moves({ square: squareName(col, row), verbose: true })
+    .map(move => ({ ...uciSquares(move.from + move.to), capture: move.flags.includes('c') || move.flags.includes('e') }))
+    .filter(move => !seen.has(`${move.toCol},${move.toRow}`) && seen.add(`${move.toCol},${move.toRow}`))
+    .map(move => ({ col: move.toCol, row: move.toRow, capture: move.capture }))
+}
