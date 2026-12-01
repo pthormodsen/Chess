@@ -149,6 +149,11 @@ describe('sanOf', () => {
     expect(sanOf(fen, { fromCol: 3, fromRow: 3, toCol: 0, toRow: 3 })).toBe('Qa5')
   })
 
+  it('promotes a pawn reaching the last rank, but not a piece moving there', () => {
+    expect(sanOf('k7/4P3/8/8/8/8/8/K7 w - - 0 1', { fromCol: 4, fromRow: 1, toCol: 4, toRow: 0 })).toBe('e8=Q+')
+    expect(sanOf('k7/4R3/8/8/8/8/8/K7 w - - 0 1', { fromCol: 4, fromRow: 1, toCol: 4, toRow: 0 })).toBe('Re8+')
+  })
+
   it('returns null for an unplayable move or missing position', () => {
     expect(sanOf(null, { fromCol: 0, fromRow: 0, toCol: 0, toRow: 1 })).toBe(null)
     expect(sanOf('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', { fromCol: 4, fromRow: 6, toCol: 4, toRow: 2 })).toBe(null)
