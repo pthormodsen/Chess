@@ -300,14 +300,22 @@ export default function App() {
     return () => window.removeEventListener('keydown', browseHistory)
   }, [game?.analysisMode, liveHistory, historyPly, confirmHome, promotion])
 
-  // Premove targets and real legal moves differ: when Stockfish's turn starts or ends, a selected piece stays
-  // picked up with the targets of the new mode (so a click or drop still lands), unless it is gone.
+  // A move landing (Stockfish's, a played premove or your own) or Stockfish's turn starting or ending never
+  // takes a piece out of your hand: a selected or dragged piece stays held with the targets of the new position,
+  // so the click or drop still lands. Only a piece that is gone (captured, or the one that just moved) is let go.
   useEffect(() => {
-    if (game?.analysisMode || !selected) return
+    if (game?.analysisMode) return
+    setPromotion(null)
+    const drag = dragRef.current
+    if (drag && !canMovePiece(playBySquare.get(`${drag.origin.col},${drag.origin.row}`))) {
+      dragRef.current = null
+      setDragGhost(null)
+    }
+    if (!selected) return
     const piece = playBySquare.get(`${selected.col},${selected.row}`)
     if (canMovePiece(piece)) selectPiece(piece)
     else clearSelection()
-  }, [premoveMode])
+  }, [plyCount, premoveMode])
 
   useEffect(() => {
     if (!premoves.length) return
@@ -332,13 +340,13 @@ export default function App() {
   return () => window.clearTimeout(timer)
 }, [desiredFlip, game?.humanVsHuman, game?.analysisMode, dragGhost, promotion])
 
-  // Any change of position invalidates the current selection, drag and promotion prompt.
+  // A new game, the review or another position to explore drops the selection, drag and promotion prompt.
   useEffect(() => {
     clearSelection()
     dragRef.current = null
     setDragGhost(null)
     setPromotion(null)
-  }, [plyCount, game?.analysisMode, game?.active, interactiveFen])
+  }, [game?.analysisMode, game?.active, interactiveFen])
 
   useEffect(() => {
     function handleHash() {
