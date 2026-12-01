@@ -100,7 +100,7 @@ const KNOCKS = {
   // A firm double tap.
   check: pitch => [{ pitch: pitch * 1.05, bright: 1.2, gain: 1.1 }, { start: 0.09, pitch: pitch * 1.2, bright: 1.2, gain: 0.8 }]
 }
-const VARIANT_PITCHES = [0.96, 1, 1.04] // a slightly different knock each time, like real pieces
+const VARIANT_PITCHES = [1] // one fixed sound per kind
 const knockBuffers = new Map() // kind -> Promise<AudioBuffer[]>
 
 // Renders each knock once, offline, and normalizes its peak so every sound has the same loudness.
@@ -121,10 +121,10 @@ function knockVariants(kind, rate) {
   return knockBuffers.get(kind)
 }
 
-// Recorded sounds in public/sounds/ (see CREDITS.txt there) take precedence, one picked at random per play;
-// if none of a kind loads, the synthesized knocks play instead.
+// Recorded sounds in public/sounds/ (see CREDITS.txt there): one fixed sound per kind, like chess.com.
+// If one fails to load, the synthesized knock plays instead.
 const SOUND_FILES = {
-  move: ['sounds/move1.wav', 'sounds/move2.wav', 'sounds/move3.wav'],
+  move: ['sounds/move.wav'],
   capture: ['sounds/capture.wav'],
   check: ['sounds/check.wav']
 }
