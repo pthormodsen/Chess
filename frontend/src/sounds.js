@@ -120,8 +120,22 @@ function knockVariants(kind, rate) {
   return knockBuffers.get(kind)
 }
 
+// Recorded sounds in public/sounds/ take precedence; without them (or if one fails to load) the knocks play.
+const SOUND_FILES = { move: 'sounds/move.mp3', capture: 'sounds/capture.mp3', check: 'sounds/check.mp3' }
+const recorded = new Map() // kind -> Promise<AudioBuffer | null>
+
+function recordedSound(ctx, kind) {
+  if (!recorded.has(kind)) {
+    recorded.set(kind, fetch(`${import.meta.env.BASE_URL}${SOUND_FILES[kind]}`)
+      .then(response => (response.ok ? response.arrayBuffer() : null))
+      .then(bytes => (bytes ? ctx.decodeAudioData(bytes) : null))
+      .catch(() => null)) // missing, or the dev server's HTML fallback: not audio
+  }
+  return recorded.get(kind)
+}
+
 function playKnock(ctx, kind) {
-  knockVariants(kind, ctx.sampleRate).then(buffers => {
+  recordedSound(ctx, kind).then(buffer => buffer ? [buffer] : knockVariants(kind, ctx.sampleRate)).then(buffers => {
     const source = ctx.createBufferSource()
     source.buffer = buffers[Math.floor(Math.random() * buffers.length)]
     source.connect(ctx.destination)
