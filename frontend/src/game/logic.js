@@ -219,3 +219,19 @@ export function legalTargets(fen, col, row) {
     .filter(move => !seen.has(`${move.toCol},${move.toRow}`) && seen.add(`${move.toCol},${move.toRow}`))
     .map(move => ({ col: move.toCol, row: move.toRow, capture: move.capture }))
 }
+
+/** SAN of a { fromCol, fromRow, toCol, toRow, promotion } move in a FEN, or null if it can't be played there. */
+export function sanOf(fen, move) {
+  if (!fen || !move) return null
+  try {
+    const chess = new Chess(fen)
+    const promotes = /^[a-h][27]$/.test(squareName(move.fromCol, move.fromRow)) && (move.toRow === 0 || move.toRow === 7)
+    return chess.move({
+      from: squareName(move.fromCol, move.fromRow),
+      to: squareName(move.toCol, move.toRow),
+      promotion: move.promotion ?? (promotes ? 'q' : undefined)
+    }).san
+  } catch (ignored) {
+    return null
+  }
+}

@@ -6,7 +6,7 @@ import { playSound, setSoundEnabled, soundEnabled } from './sounds.js'
 import PuzzleTrainer from './puzzle.jsx'
 import {
   PROMOTION_NAMES, PROMOTION_PIECES, checkState, fenFromPieces, files, lastSan, materialBalance, moveSlides, premoveTargets,
-  legalTargets, replayUci, sameMove, samePremoves, sameSquare, splitCaptures, squareMap, squareName, withMoveApplied
+  legalTargets, replayUci, sanOf, sameMove, samePremoves, sameSquare, splitCaptures, squareMap, squareName, withMoveApplied
 } from './game/logic.js'
 import { getSessionId, readFlipPrefs, writeFlipPrefs } from './game/storage.js'
 import { formatApiError } from './game/api.js'
@@ -183,13 +183,19 @@ export default function App() {
   const reviewMovesStage = Boolean(game?.analysisMode) && reviewStage === 'moves'
   const plyCount = game?.uciMoves?.length ?? 0
 
+  // SAN of the move the live board shows last (it picks the sound). Your own move is shown before the server
+  // confirms it, so its SAN is worked out here; the server's last move would be the previous one.
+  const liveSan = liveOptimistic
+    ? sanOf(liveHistory[plyCount]?.fen, liveOptimistic)
+    : liveHistory[plyCount]?.san ?? lastSan(game?.displayMoves)
+
   // Which move the board is showing, as (scope, step): a move slides in and plays a sound only when the
   // step advances by exactly one within the same line (live game, review, best line, your own line).
   const exploreBase = exploring ? explore.index + 1 : 0
   const shownStep = !game ? null
     : !game.analysisMode ? (viewingHistory
       ? { scope: 'live', n: historyPly, move: lastMove, san: historyFrame.san }
-      : { scope: 'live', n: plyCount + (liveOptimistic ? 1 : 0), move: lastMove, san: lastSan(game.displayMoves), before: liveOptimistic ? null : liveHistory[plyCount - 1] })
+      : { scope: 'live', n: plyCount + (liveOptimistic ? 1 : 0), move: lastMove, san: liveSan, before: liveOptimistic ? null : liveHistory[plyCount - 1] })
     : previewPly ? { scope: `line@${reviewPly}`, n: linePreview.index + 1, move: lastMove, san: previewPly.san }
     : explorePending || explorePly ? { scope: `explore@${reviewPly}`, n: exploreBase + (explorePending ? 1 : 0), move: lastMove, san: explorePending ? null : explorePly.san }
     : { scope: 'review', n: reviewPly, move: reviewPly >= 0 ? uciSquares(reviewFrame?.playedMove) : null, san: reviewFrame?.san }

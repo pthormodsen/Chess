@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { piecesFromFen } from '../review.jsx'
 import {
-  checkState, fenFromPieces, lastSan, materialBalance, moveSlides, premoveTargets, legalTargets, replayUci, samePremoves,
+  checkState, fenFromPieces, lastSan, materialBalance, moveSlides, premoveTargets, legalTargets, replayUci, sanOf, samePremoves,
   squareMap, squareName, withMoveApplied
 } from './logic.js'
 
@@ -138,5 +138,19 @@ describe('legalTargets', () => {
   it('returns nothing for the side not to move or a bad FEN', () => {
     expect(legalTargets('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 4, 1)).toEqual([])
     expect(legalTargets('nonsense', 4, 6)).toEqual([])
+  })
+})
+
+describe('sanOf', () => {
+  it('gives the SAN of a move, with capture and check marks', () => {
+    const fen = 'rnb1kbnr/ppp1pppp/8/3q4/8/2N5/PPPP1PPP/R1BQKBNR b KQkq - 1 3'
+    expect(sanOf(fen, { fromCol: 3, fromRow: 3, toCol: 4, toRow: 3 })).toBe('Qe5+')
+    expect(sanOf(fen, { fromCol: 3, fromRow: 3, toCol: 3, toRow: 6 })).toBe('Qxd2+')
+    expect(sanOf(fen, { fromCol: 3, fromRow: 3, toCol: 0, toRow: 3 })).toBe('Qa5')
+  })
+
+  it('returns null for an unplayable move or missing position', () => {
+    expect(sanOf(null, { fromCol: 0, fromRow: 0, toCol: 0, toRow: 1 })).toBe(null)
+    expect(sanOf('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', { fromCol: 4, fromRow: 6, toCol: 4, toRow: 2 })).toBe(null)
   })
 })
