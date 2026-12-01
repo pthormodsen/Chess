@@ -41,6 +41,7 @@ RUN --mount=type=cache,target=/root/.npm \
 COPY frontend/vite.config.js ./
 COPY frontend/index.html ./
 COPY frontend/src ./src
+COPY frontend/public ./public
 
 RUN npm run build
 
