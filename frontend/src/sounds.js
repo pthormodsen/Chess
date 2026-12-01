@@ -24,6 +24,7 @@ function audio() {
     const Context = window.AudioContext ?? window.webkitAudioContext
     if (!Context) return null
     context = new Context()
+    for (const kind of Object.keys(SOUND_FILES)) recordedSounds(context, kind)
   }
   if (context.state === 'suspended') context.resume().catch(() => {})
   return context
@@ -120,22 +121,33 @@ function knockVariants(kind, rate) {
   return knockBuffers.get(kind)
 }
 
-// Recorded sounds in public/sounds/ take precedence; without them (or if one fails to load) the knocks play.
-const SOUND_FILES = { move: 'sounds/move.mp3', capture: 'sounds/capture.mp3', check: 'sounds/check.mp3' }
-const recorded = new Map() // kind -> Promise<AudioBuffer | null>
+// Recorded sounds in public/sounds/ (see CREDITS.txt there) take precedence, one picked at random per play;
+// if none of a kind loads, the synthesized knocks play instead.
+const SOUND_FILES = {
+  move: ['sounds/move1.wav', 'sounds/move2.wav', 'sounds/move3.wav'],
+  capture: ['sounds/capture.wav'],
+  check: ['sounds/check.wav']
+}
+const recorded = new Map() // kind -> Promise<AudioBuffer[] | null>
 
-function recordedSound(ctx, kind) {
+function loadSound(ctx, path) {
+  return fetch(`${import.meta.env.BASE_URL}${path}`)
+    .then(response => (response.ok ? response.arrayBuffer() : null))
+    .then(bytes => (bytes ? ctx.decodeAudioData(bytes) : null))
+    .catch(() => null) // missing, or the dev server's HTML fallback: not audio
+}
+
+function recordedSounds(ctx, kind) {
   if (!recorded.has(kind)) {
-    recorded.set(kind, fetch(`${import.meta.env.BASE_URL}${SOUND_FILES[kind]}`)
-      .then(response => (response.ok ? response.arrayBuffer() : null))
-      .then(bytes => (bytes ? ctx.decodeAudioData(bytes) : null))
-      .catch(() => null)) // missing, or the dev server's HTML fallback: not audio
+    recorded.set(kind, Promise.all(SOUND_FILES[kind].map(path => loadSound(ctx, path)))
+      .then(buffers => buffers.filter(Boolean))
+      .then(buffers => (buffers.length ? buffers : null)))
   }
   return recorded.get(kind)
 }
 
 function playKnock(ctx, kind) {
-  recordedSound(ctx, kind).then(buffer => buffer ? [buffer] : knockVariants(kind, ctx.sampleRate)).then(buffers => {
+  recordedSounds(ctx, kind).then(buffers => buffers ?? knockVariants(kind, ctx.sampleRate)).then(buffers => {
     const source = ctx.createBufferSource()
     source.buffer = buffers[Math.floor(Math.random() * buffers.length)]
     source.connect(ctx.destination)
